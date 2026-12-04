@@ -1,5 +1,7 @@
 'use client';
 
+import { friendlyError } from '@/lib/errors';
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -23,16 +25,14 @@ export default function SignInPage() {
     setError(null);
     try {
       await sendPhoneOtp(formatted);
-      router.push(`/verify-otp?phone=${encodeURIComponent(formatted)}`);
+      // Carry ?next= (set by middleware / an expired session) through to verify-otp.
+      const next = new URLSearchParams(window.location.search).get('next');
+      router.push(`/verify-otp?phone=${encodeURIComponent(formatted)}${next ? `&next=${encodeURIComponent(next)}` : ''}`);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to send OTP');
+      setError(friendlyError(e, 'We couldn’t send the code. Check the number and try again.'));
     } finally {
       setLoading(false);
     }
-  }
-
-  function handleGoogle() {
-    alert("Google sign-in isn't set up yet — please continue with your phone number for now.");
   }
 
   return (
@@ -44,7 +44,7 @@ export default function SignInPage() {
       <label className="block text-sm font-medium text-muted mb-2" htmlFor="phone">
         Mobile Number
       </label>
-      <div className="flex items-center border border-hairline rounded-2xl px-4 py-3 bg-surface mb-4">
+      <div className="flex items-center border border-hairline rounded-2xl px-4 py-3 bg-surface mb-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30">
         <span className="bg-primary-light text-primary font-semibold text-sm rounded-lg px-2 py-1 mr-3">
           +91
         </span>
@@ -58,7 +58,7 @@ export default function SignInPage() {
         />
       </div>
 
-      {error && <p className="text-destructive text-sm mb-4">{error}</p>}
+      {error && <p role="alert" className="mb-4 text-sm text-destructive-pressed">{error}</p>}
 
       <button
         onClick={handleContinue}
@@ -66,19 +66,6 @@ export default function SignInPage() {
         className="w-full flex items-center justify-center bg-primary text-white font-semibold rounded-full py-4 mb-6 disabled:opacity-70"
       >
         {loading ? 'Sending…' : 'Continue →'}
-      </button>
-
-      <div className="flex items-center mb-6">
-        <div className="flex-1 h-px bg-hairline" />
-        <span className="mx-4 text-muted text-sm">Or continue with</span>
-        <div className="flex-1 h-px bg-hairline" />
-      </div>
-
-      <button
-        onClick={handleGoogle}
-        className="w-full flex items-center justify-center border border-hairline text-ink font-medium rounded-full py-4"
-      >
-        Continue with Google
       </button>
 
       <p className="text-xs text-muted text-center mt-8">

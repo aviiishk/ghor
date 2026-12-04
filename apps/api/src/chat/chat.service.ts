@@ -49,7 +49,7 @@ export class ChatService {
   async getOrCreateConversation(seekerId: string, listingId: string) {
     const listing = await this.prisma.listing.findUnique({
       where: { id: listingId },
-      select: { id: true, ownerId: true, status: true },
+      select: { id: true, ownerId: true, status: true, pausedAt: true, deletedAt: true },
     });
     if (!listing) throw new NotFoundException('Listing not found');
     if (listing.ownerId === seekerId) {
@@ -67,7 +67,9 @@ export class ChatService {
     // ... but a NEW conversation needs a live listing (code review 2026-09-26): before,
     // anyone holding a draft/pending/rejected listing's id could open a thread — which
     // returns the listing's details — and message its owner. 404, not 403, like findOne().
-    if (listing.status !== 'approved') throw new NotFoundException('Listing not found');
+    if (listing.status !== 'approved' || listing.pausedAt || listing.deletedAt) {
+      throw new NotFoundException('Listing not found');
+    }
 
     return this.prisma.conversation.create({
       data: { listingId, seekerId, ownerId: listing.ownerId },
@@ -164,14 +166,32 @@ export class ChatService {
     // Fire-and-forget, same pattern as the listing-view event — must never block or
     // fail the send it's riding along on. This is the durable in-app record root
     // CLAUDE.md's notifications table describes.
-    this.prisma.notification
-      .create({
-        data: {
-          userId: recipientId,
-          type: 'new_message',
-          payload: { conversationId, listingId: conversation.listingId },
-        },
-      })
+    // The payload names the sender and the home so the notification centre can say who
+    // wrote about what (RC QA 2026-09-28) — payload is JSON, so no schema change.
+    Promise.all([
+      this.prisma.profile.findUnique({
+        where: { id: userId },
+        select: { fullName: true },
+      }),
+      this.prisma.listing.findUnique({
+        where: { id: conversation.listingId },
+        select: { title: true },
+      }),
+    ])
+      .then(([sender, listing]) =>
+        this.prisma.notification.create({
+          data: {
+            userId: recipientId,
+            type: 'new_message',
+            payload: {
+              conversationId,
+              listingId: conversation.listingId,
+              senderName: sender?.fullName ?? null,
+              listingTitle: listing?.title ?? null,
+            },
+          },
+        }),
+      )
       .catch(() => {});
 
     // Root CLAUDE.md §7.7: "reliable Expo push on every message... critical now that
